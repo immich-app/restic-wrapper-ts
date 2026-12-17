@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { features, version } from './version';
 
 describe('version', () => {
-  it('reports 0.19.1', async () => {
+  it('reports 0.20.0', async () => {
     const { version: restic } = await version();
-    expect(restic).toMatch(/^0\.19\.1(\+futo\.\d+)?$/);
+    expect(restic).toMatch(/^0\.20\.0(\+futo\.\d+)?$/);
   });
 
   it.each([

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MissingFilesError } from '../errors';
 import { createTempDir, initRepository } from '../utils/test';
-import { backup } from './backup';
+import { backup, type BackupMessage } from './backup';
 
 describe('backup', () => {
   let dir: string;
@@ -46,6 +46,46 @@ describe('backup', () => {
         message_type: 'summary',
       }),
     );
+  });
+
+  it('reports excluded items at verbosity 2', async () => {
+    const event = vi.fn();
+    const sourceDir = join(dir, 'source');
+    await mkdir(sourceDir);
+    await writeFile(join(sourceDir, 'kept'), 'kept');
+    await writeFile(join(sourceDir, 'excluded.skip'), 'skip');
+
+    const { total_files_processed } = await backup()
+      .verbose(2)
+      .repository(join(dir, 'repository'))
+      .password('password')
+      .exclude('*.skip')
+      .addFile(sourceDir)
+      .on('event', event)
+      .run();
+
+    expect(total_files_processed).toBe(1);
+    expect(event).toHaveBeenCalledWith({ message_type: 'excluded_item', item: join(sourceDir, 'excluded.skip') });
+  });
+
+  it('skips message types and verbose actions it does not know', () => {
+    const builder = backup();
+
+    expect(builder.setFilter(JSON.stringify({ message_type: 'from_a_newer_restic', item: 'file' }))).toBe(false);
+    expect(
+      builder.setFilter(
+        JSON.stringify({ message_type: 'verbose_status', action: 'from_a_newer_restic', item: 'file' }),
+      ),
+    ).toBe(false);
+    expect(builder.setFilter(JSON.stringify({ message_type: 'excluded_item', item: 'file' }))).toBe(true);
+  });
+
+  it('still rejects malformed output', () => {
+    const builder = backup();
+
+    expect(builder.setFilter('not json')).toBe(true);
+    expect(builder.setFilter(JSON.stringify({ message_type: 'summary' }))).toBe(true);
+    expect(() => builder.parse({ message_type: 'summary' } as BackupMessage)).toThrowError();
   });
 
   it('passes the walk concurrency to restic', () => {

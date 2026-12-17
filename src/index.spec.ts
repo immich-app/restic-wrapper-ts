@@ -7,7 +7,7 @@ import { createTempDir } from './utils/test';
 test('integration test', { timeout: 20_000 }, async () => {
   await expect(version()).resolves.toEqual(
     expect.objectContaining({
-      version: expect.stringMatching(/^0\.19\.1(\+futo\.\d+)?$/),
+      version: expect.stringMatching(/^0\.20\.0(\+futo\.\d+)?$/),
     }),
   );
 

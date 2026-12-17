@@ -171,6 +171,10 @@ class BackupArgumentBuilder extends RepositoryArgumentBuilder<
     return backupMessage.parse(data);
   }
 
+  setFilter(line: string): boolean {
+    return isKnownBackupMessage(line);
+  }
+
   validate(): void {
     super.validate();
 
@@ -246,5 +250,42 @@ const backupSummaryMessage = z.object({
   snapshot_id: z.string().optional(),
 });
 
-const backupMessage = z.union([backupStatusMessage, backupVerboseStatusMessage, backupSummaryMessage]);
+const backupExcludedItemMessage = z.object({
+  message_type: z.literal('excluded_item'),
+  item: z.string(),
+});
+
+const backupMessage = z.union([
+  backupStatusMessage,
+  backupVerboseStatusMessage,
+  backupSummaryMessage,
+  backupExcludedItemMessage,
+]);
 export type BackupMessage = z.infer<typeof backupMessage>;
+
+const backupMessageTypes = new Set<unknown>(backupMessage.options.map((option) => option.shape.message_type.value));
+const verboseStatusActions = new Set<unknown>(backupVerboseStatusMessage.shape.action.options);
+
+/**
+ * Newer restic releases add message types and verbose actions, which must not fail a running backup
+ */
+function isKnownBackupMessage(line: string): boolean {
+  let message: unknown;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    return true;
+  }
+
+  if (typeof message !== 'object' || message === null || !('message_type' in message)) {
+    return true;
+  }
+
+  if (!backupMessageTypes.has(message.message_type)) {
+    return false;
+  }
+
+  return (
+    message.message_type !== 'verbose_status' || !('action' in message) || verboseStatusActions.has(message.action)
+  );
+}
