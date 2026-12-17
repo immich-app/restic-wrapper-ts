@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.1](https://github.com/immich-app/restic-wrapper-ts/compare/restic-wrapper-v1.9.0...restic-wrapper-v1.9.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **backup:** accept restic 0.20's excluded_item and skip unknown messages ([#75](https://github.com/immich-app/restic-wrapper-ts/issues/75)) ([e67bbb5](https://github.com/immich-app/restic-wrapper-ts/commit/e67bbb5d444ed7dfbc9d20181ff379803ca3427d))
+
 ## [1.9.0](https://github.com/immich-app/restic-wrapper-ts/compare/restic-wrapper-v1.8.0...restic-wrapper-v1.9.0) (2026-11-16)
 
 
