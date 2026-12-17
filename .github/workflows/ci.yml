@@ -30,7 +30,7 @@ jobs:
       - name: Install futo-org/restic into restic-futo
         run: |
           mkdir -p "$RUNNER_TEMP/restic-futo"
-          id=$(docker create ghcr.io/futo-org/restic:0.19.1-futo.2@sha256:72a88670ee0bbb5485c74bd9a7fb3f36d46bf3f8e29c6d0886cd6039077a3184)
+          id=$(docker create ghcr.io/futo-org/restic:0.20.0-futo.3@sha256:83dcadb9335a7580bea85c350fd979ddc75711f53bfad17c44c9fccefea1c87e)
           docker cp "$id:/usr/bin/restic" "$RUNNER_TEMP/restic-futo/restic"
           docker rm "$id"
 
