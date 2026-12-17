@@ -272,6 +272,14 @@ export abstract class ArgumentBuilder<T, Output> extends EventEmitter {
     return this;
   }
 
+  /**
+   * Milliseconds restic gets to stop by itself after its stdin was closed once the signal aborted, or undefined to
+   * kill it at once
+   */
+  get gracefulStopTimeout(): number | undefined {
+    return undefined;
+  }
+
   abstract command(): string;
   abstract parse(data: T): T;
   setFilter(data: string): boolean;

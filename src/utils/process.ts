@@ -22,22 +22,72 @@ export function spawnRestic<T, Output>(argsBuilder: ArgumentBuilder<T, Output>):
 export async function restic<T, Output>(argsBuilder: ArgumentBuilder<T, Output>): Promise<Output> {
   argsBuilder.validate();
 
+  const stopTimeout = argsBuilder.gracefulStopTimeout;
+  if (stopTimeout !== undefined) {
+    argsBuilder.abortSignal?.throwIfAborted();
+  }
+
   const process = spawn('restic', argsBuilder.toArgs(), {
     env: argsBuilder.toEnv(),
-    signal: argsBuilder.abortSignal,
+    signal: stopTimeout === undefined ? argsBuilder.abortSignal : undefined,
   });
+
+  const stop = stopTimeout === undefined ? () => process.kill() : gracefulStopper(process, stopTimeout);
+  if (stopTimeout !== undefined) {
+    stopOnAbort(argsBuilder.abortSignal, process, stop);
+  }
 
   argsBuilder.emit('process', process);
 
-  const [_, output] = await Promise.all([
-    processExit(argsBuilder.abortSignal, process),
-    processOutput(argsBuilder, process),
-  ]);
+  try {
+    const [_, output] = await Promise.all([
+      processExit(argsBuilder.abortSignal, process),
+      processOutput(argsBuilder, process, stop),
+    ]);
 
-  return output() as Output;
+    return output() as Output;
+  } catch (error) {
+    if (stopTimeout !== undefined && isRunning(process)) {
+      stop();
+      await new Promise((resolve) => process.once('exit', resolve));
+    }
+    throw error;
+  }
 }
 
-function processOutput<T, Output>(argsBuilder: ArgumentBuilder<T, Output>, process: ChildProcessWithoutNullStreams) {
+function isRunning(process: ChildProcessWithoutNullStreams) {
+  return process.pid !== undefined && process.exitCode === null && process.signalCode === null;
+}
+
+function gracefulStopper(process: ChildProcessWithoutNullStreams, timeout: number) {
+  let stopping = false;
+
+  return () => {
+    if (stopping || !isRunning(process)) {
+      return;
+    }
+    stopping = true;
+
+    process.stdin.end();
+    const kill = setTimeout(() => process.kill('SIGKILL'), timeout);
+    process.once('exit', () => clearTimeout(kill));
+  };
+}
+
+function stopOnAbort(abortSignal: AbortSignal | undefined, process: ChildProcessWithoutNullStreams, stop: () => void) {
+  if (!abortSignal) {
+    return;
+  }
+
+  abortSignal.addEventListener('abort', stop, { once: true });
+  process.once('exit', () => abortSignal.removeEventListener('abort', stop));
+}
+
+function processOutput<T, Output>(
+  argsBuilder: ArgumentBuilder<T, Output>,
+  process: ChildProcessWithoutNullStreams,
+  stop: () => void,
+) {
   return new Promise<() => T | T[] | undefined>((resolve, reject) => {
     let data: T | T[] | undefined = [];
 
@@ -83,7 +133,7 @@ function processOutput<T, Output>(argsBuilder: ArgumentBuilder<T, Output>, proce
 
       process.stdout.pipe(jsonLinesReader);
       jsonLinesReader.on('error', (error) => {
-        process.kill();
+        stop();
         reject(error);
       });
       jsonLinesReader.on('close', () => resolve(() => data));

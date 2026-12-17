@@ -36,6 +36,7 @@ export function features({ version }: Pick<z.infer<typeof versionMessage>, 'vers
   return {
     walkConcurrency: revision >= 1,
     iexcludeScopedGlob: revision >= 2,
+    gracefulStop: revision >= 5,
   };
 }
 
