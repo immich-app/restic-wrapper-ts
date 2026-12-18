@@ -38,6 +38,12 @@ export class MissingSnapshotError extends Error {
   }
 }
 
+export class InvalidGracefulStopTimeoutError extends Error {
+  constructor(timeout: number) {
+    super(`Specify a graceful stop timeout of 0 to 2147483647 milliseconds, not ${timeout}`);
+  }
+}
+
 export class MissingTargetError extends Error {
   constructor() {
     super('Specify a target with .target(..)');

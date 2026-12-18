@@ -1,7 +1,7 @@
 import { describe, expect, it, vitest } from 'vitest';
 
-import { execFile } from 'node:child_process';
-import { open, readdir } from 'node:fs/promises';
+import { execFile, type ChildProcess } from 'node:child_process';
+import { open, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { check, init, keyAdd, stats } from '../commands';
@@ -14,6 +14,12 @@ import {
 import { ArgumentBuilder } from './args';
 import { restic, spawnRestic } from './process';
 import { createTempDir, initRepository } from './test';
+
+async function fakeRestic(script: string) {
+  const bin = await createTempDir();
+  await writeFile(join(bin, 'restic'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  return bin;
+}
 
 describe('wrapper', () => {
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type
@@ -233,5 +239,93 @@ describe('wrapper', () => {
     expect(process).toBeCalled();
     expect(event).toBeCalled();
     expect(unregistered).toBeCalledTimes(0);
+  });
+
+  describe.skipIf(process.platform === 'win32')('graceful stop', () => {
+    class FakeBackup extends ArgumentBuilder<Data, Data> {
+      #bin: string;
+      #timeout: number;
+
+      constructor(bin: string, timeout: number) {
+        super();
+        this.#bin = bin;
+        this.#timeout = timeout;
+      }
+
+      command(): string {
+        return 'backup';
+      }
+
+      parse(data: Data): Data {
+        return data;
+      }
+
+      get gracefulStopTimeout() {
+        return this.#timeout;
+      }
+
+      toEnv(): Record<string, string> {
+        return { ...super.toEnv(), PATH: `${this.#bin}:/usr/bin:/bin` };
+      }
+    }
+
+    async function abortWhileRunning(builder: FakeBackup) {
+      const ac = new AbortController();
+      const reason = new Error('stopped');
+      let child: ChildProcess | undefined;
+      let abortedAt = 0;
+      builder.signal(ac.signal).on('process', (process) => {
+        child = process;
+        setTimeout(() => {
+          abortedAt = performance.now();
+          ac.abort(reason);
+        }, 50);
+      });
+
+      await expect(builder.run()).rejects.toBe(reason);
+      return { child: child!, stoppedAfter: performance.now() - abortedAt };
+    }
+
+    it('closes stdin and waits for restic to exit', async () => {
+      const { child } = await abortWhileRunning(new FakeBackup(await fakeRestic('cat > /dev/null\nexit 130'), 10_000));
+
+      expect(child.exitCode).toBe(130);
+      expect(child.signalCode).toBeNull();
+    });
+
+    it('kills restic once the timeout has passed', async () => {
+      const { child, stoppedAfter } = await abortWhileRunning(new FakeBackup(await fakeRestic('exec sleep 30'), 300));
+
+      expect(child.signalCode).toBe('SIGKILL');
+      expect(stoppedAfter).toBeGreaterThanOrEqual(290);
+    });
+
+    class UnparsableBackup extends FakeBackup {
+      parse(): Data {
+        throw new Error('unexpected output');
+      }
+    }
+
+    async function runUnparsable(builder: UnparsableBackup) {
+      let child: ChildProcess | undefined;
+      await expect(builder.on('process', (process) => (child = process)).run()).rejects.toThrowError(
+        new Error('unexpected output'),
+      );
+      return child!;
+    }
+
+    it('stops restic and waits for it to exit when its output cannot be parsed', async () => {
+      const child = await runUnparsable(
+        new UnparsableBackup(await fakeRestic(`echo '{}'\ncat > /dev/null\nsleep 0.2\nexit 130`), 10_000),
+      );
+
+      expect(child.exitCode).toBe(130);
+    });
+
+    it('kills restic that ignores the stop when its output cannot be parsed', async () => {
+      const child = await runUnparsable(new UnparsableBackup(await fakeRestic(`echo '{}'\nexec sleep 30`), 300));
+
+      expect(child.signalCode).toBe('SIGKILL');
+    });
   });
 });

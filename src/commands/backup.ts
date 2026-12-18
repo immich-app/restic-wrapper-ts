@@ -1,6 +1,8 @@
 import * as z from 'zod';
-import { MissingFilesError } from '../errors';
+import { InvalidGracefulStopTimeoutError, MissingFilesError } from '../errors';
 import { baseArgs, commonGroupBy, RepositoryArgumentBuilder, type DynamicBuilder } from '../utils/args';
+
+const maxTimerDelay = 2_147_483_647;
 
 export const backupArgs = z.object({
   ...baseArgs.shape,
@@ -163,8 +165,32 @@ class BackupArgumentBuilder extends RepositoryArgumentBuilder<
     return 'jsonlines-no-log';
   }
 
+  #gracefulStopTimeout: number | undefined;
+
+  get gracefulStopTimeout() {
+    return this.#gracefulStopTimeout;
+  }
+
+  /**
+   * Stop restic gracefully when the signal aborts: restic stores the data it has read and the progress of the
+   * backup, which the next backup continues from, and the run only settles once restic exited. restic is killed
+   * if it is still running after `timeout` milliseconds; `false` kills it at once, as without a graceful stop. A
+   * SIGINT or SIGTERM that restic receives from elsewhere stops it the same way.
+   *
+   * Needs a restic build with --graceful-stop and --stop-on-stdin-close such as futo-org/restic
+   */
+  gracefulStop(timeout: number | false = 120_000) {
+    if (timeout !== false && !(Number.isFinite(timeout) && timeout >= 0 && timeout <= maxTimerDelay)) {
+      throw new InvalidGracefulStopTimeoutError(timeout);
+    }
+
+    this.#gracefulStopTimeout = timeout === false ? undefined : timeout;
+    return this;
+  }
+
   toArgs(): string[] {
-    return [...super.toArgs(), ...this.#files];
+    const stop = this.#gracefulStopTimeout === undefined ? [] : ['--graceful-stop', '--stop-on-stdin-close'];
+    return [...super.toArgs(), ...stop, ...this.#files];
   }
 
   parse(data: z.infer<typeof backupMessage>): z.infer<typeof backupMessage> {

@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { backup, features, version } from './commands';
+import { backup, features, list, version } from './commands';
 import { createTempDir, initRepository } from './utils/test';
 
 const futo = features(await version());
@@ -64,5 +64,41 @@ describe('futo-org/restic', () => {
         .addFile(join(dir, 'test-file'))
         .run(),
     ).rejects.toThrow();
+  });
+
+  it.runIf(futo.gracefulStop)('keeps the data of a gracefully stopped backup', async () => {
+    const source = join(dir, 'source');
+    await mkdir(source);
+    await Promise.all(Array.from({ length: 2000 }, (_, i) => writeFile(join(source, `file-${i}.txt`), `content ${i}`)));
+
+    const ac = new AbortController();
+    const reason = new Error('stopped');
+    await expect(
+      backup()
+        .verbose()
+        .repository(join(dir, 'repository'))
+        .password('password')
+        .signal(ac.signal)
+        .gracefulStop()
+        .addFile(source)
+        .on('event', (event) => {
+          if (event.message_type === 'verbose_status' && event.action === 'new') {
+            ac.abort(reason);
+          }
+        })
+        .run(),
+    ).rejects.toBe(reason);
+
+    const repository = () => list().repository(join(dir, 'repository')).password('password');
+    expect(await repository().type('snapshots').run()).toEqual([]);
+    const indexes = await repository().type('index').run();
+    expect(indexes.length).toBeGreaterThan(0);
+
+    const { total_files_processed } = await backup()
+      .repository(join(dir, 'repository'))
+      .password('password')
+      .addFile(source)
+      .run();
+    expect(total_files_processed).toBe(2000);
   });
 });

@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MissingFilesError } from '../errors';
+import { InvalidGracefulStopTimeoutError, MissingFilesError } from '../errors';
 import { createTempDir, initRepository } from '../utils/test';
 import { backup, type BackupMessage } from './backup';
 
@@ -92,6 +92,45 @@ describe('backup', () => {
     const args = backup().walkConcurrency(16).addFile(join(dir, 'test-file')).toArgs();
 
     expect(args[args.indexOf('--walk-concurrency') + 1]).toBe('16');
+  });
+
+  it('passes the graceful stop flags to restic before the files', () => {
+    const file = join(dir, 'test-file');
+
+    expect(backup().gracefulStop().addFile(file).toArgs().slice(-3)).toEqual([
+      '--graceful-stop',
+      '--stop-on-stdin-close',
+      file,
+    ]);
+    expect(backup().addFile(file).toArgs()).not.toContain('--stop-on-stdin-close');
+    expect(backup().gracefulStop(false).addFile(file).toArgs()).not.toContain('--stop-on-stdin-close');
+  });
+
+  it('refuses a graceful stop timeout that node cannot wait for', () => {
+    for (const timeout of [Number.NaN, Number.POSITIVE_INFINITY, -1, 2_147_483_648]) {
+      expect(() => backup().gracefulStop(timeout)).toThrowError(new InvalidGracefulStopTimeoutError(timeout));
+    }
+    expect(backup().gracefulStop(0).gracefulStopTimeout).toBe(0);
+    expect(backup().gracefulStop(2_147_483_647).gracefulStopTimeout).toBe(2_147_483_647);
+  });
+
+  it('does not start restic for a graceful stop when the signal is already aborted', async () => {
+    const reason = new Error('pre-aborted');
+    const ac = new AbortController();
+    ac.abort(reason);
+    const started = vi.fn();
+
+    await expect(
+      backup()
+        .repository(join(dir, 'repository'))
+        .password('password')
+        .signal(ac.signal)
+        .gracefulStop()
+        .addFile(join(dir, 'test-file'))
+        .on('process', started)
+        .run(),
+    ).rejects.toBe(reason);
+    expect(started).not.toHaveBeenCalled();
   });
 
   it('refuses to continue with no files', () => {
