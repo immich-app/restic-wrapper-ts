@@ -88,6 +88,35 @@ describe('backup', () => {
     expect(() => builder.parse({ message_type: 'summary' } as BackupMessage)).toThrowError();
   });
 
+  it('keeps the files and bytes a resumed backup did not read again', () => {
+    const builder = backup();
+    const resumed = { files_resumed: 3, bytes_resumed: 4096 };
+    const status = { message_type: 'status', percent_done: 0.5, ...resumed } as const;
+    const summary = {
+      message_type: 'summary',
+      dry_run: false,
+      files_new: 3,
+      files_changed: 0,
+      files_unmodified: 0,
+      dirs_new: 1,
+      dirs_changed: 0,
+      dirs_unmodified: 0,
+      data_blobs: 0,
+      tree_blobs: 1,
+      data_added: 0,
+      data_added_packed: 0,
+      total_files_processed: 3,
+      total_bytes_processed: 4096,
+      backup_start: new Date('2026-12-18T00:00:00Z'),
+      backup_end: new Date('2026-12-18T00:01:00Z'),
+      total_duration: 60,
+      ...resumed,
+    } as const;
+
+    expect(builder.parse(status)).toMatchObject(resumed);
+    expect(builder.parse(summary)).toMatchObject(resumed);
+  });
+
   it('passes the walk concurrency to restic', () => {
     const args = backup().walkConcurrency(16).addFile(join(dir, 'test-file')).toArgs();
 

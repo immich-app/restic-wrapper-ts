@@ -213,6 +213,8 @@ const backupStatusMessage = z.object({
   files_done: z.number().int().nonnegative().optional(),
   bytes_done: z.number().int().nonnegative().optional(),
   error_count: z.number().int().nonnegative().optional(),
+  files_resumed: z.number().int().nonnegative().optional(),
+  bytes_resumed: z.number().int().nonnegative().optional(),
 
   current_files: z.array(z.string()).optional(),
 });
@@ -244,6 +246,8 @@ const backupSummaryMessage = z.object({
   data_added_packed: z.number().int().nonnegative(),
   total_files_processed: z.number().int().nonnegative(),
   total_bytes_processed: z.number().int().nonnegative(),
+  files_resumed: z.number().int().nonnegative().optional(),
+  bytes_resumed: z.number().int().nonnegative().optional(),
   backup_start: z.coerce.date(),
   backup_end: z.coerce.date(),
   total_duration: z.number(),
